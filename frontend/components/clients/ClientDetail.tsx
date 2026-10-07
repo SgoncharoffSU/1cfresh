@@ -58,7 +58,7 @@ const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: st
   { id:'schedules',    label:'Расписания',   icon:CalendarClock  },
   { id:'integrations', label:'Интеграции',   icon:Zap            },
   { id:'portal',       label:'Портал',       icon:Globe          },
-  { id:'branding',     label:'Оформление',   icon:ImageIcon      },
+  { id:'branding',     label:'Печатные формы', icon:ImageIcon    },
 ];
 
 // ─── Chat tab — reuses the same ChatView as the Чаты page ─────────────────────
@@ -976,9 +976,10 @@ function SchedulesTab({ clientId }: { clientId: string }) {
 }
 
 // ─── Integrations tab ──────────────────────────────────────────────────────────
+// Telegram/VK live one level up (firm-wide bot, see "Telegram-бот" in the account
+// menu) — a client only ever gets a chat, never its own bot/API connection, so they
+// don't belong in this per-client list.
 const INT_LIST: { key: IntegrationKey; label: string; desc: string }[] = [
-  { key:'TG',            label:'Telegram',       desc:'Мессенджер для общения с клиентом' },
-  { key:'VK',            label:'ВКонтакте',      desc:'Сообщения через VK' },
   { key:'INTERNAL_CHAT', label:'Внутренний чат', desc:'Чат внутри системы' },
   { key:'1C',            label:'1С:Предприятие', desc:'Синхронизация документов из 1С' },
   { key:'DIADOC',        label:'Диадок',         desc:'Электронный документооборот' },
@@ -986,8 +987,33 @@ const INT_LIST: { key: IntegrationKey; label: string; desc: string }[] = [
 ];
 
 function IntegrationsTab({ clientId, clientName, activeChannels }: { clientId: string; clientName: string; activeChannels: IntegrationKey[] }) {
-  const { markChannelConnected } = useClientStore();
+  const { markChannelConnected, markChannelDisconnected } = useClientStore();
   const [connecting1c, setConnecting1c] = useState(false);
+  const [onecBusy, setOnecBusy] = useState(false);
+
+  async function handlePauseOnec() {
+    setOnecBusy(true);
+    try {
+      const res = await apiFetch(API.clients.onecSetActive(clientId), {
+        method: 'PATCH',
+        body:   JSON.stringify({ active: false }),
+      });
+      if (res.ok) markChannelDisconnected(clientId, '1C');
+    } finally {
+      setOnecBusy(false);
+    }
+  }
+
+  async function handleDisconnectOnec() {
+    if (!confirm('Отключить интеграцию с 1С для этого клиента? Уже загруженные документы останутся, синхронизация остановится.')) return;
+    setOnecBusy(true);
+    try {
+      const res = await apiFetch(API.clients.onecDisconnect(clientId), { method: 'DELETE' });
+      if (res.ok) markChannelDisconnected(clientId, '1C');
+    } finally {
+      setOnecBusy(false);
+    }
+  }
 
   return (
     <div className="p-4 space-y-2 overflow-y-auto h-full">
@@ -1023,7 +1049,11 @@ function IntegrationsTab({ clientId, clientName, activeChannels }: { clientId: s
                 <Button size="sm" variant="outline" className="h-7 text-xs px-2 ml-1" onClick={() => setConnecting1c(true)}>Подключить</Button>
               )}
               {key === '1C' && connected && (
-                <Button size="sm" variant="ghost" className="h-7 text-xs px-2 ml-1 text-slate-500" onClick={() => setConnecting1c(true)}>Настроить</Button>
+                <>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs px-2 ml-1 text-slate-500" onClick={() => setConnecting1c(true)}>Настроить</Button>
+                  <Button size="sm" variant="ghost" disabled={onecBusy} className="h-7 text-xs px-2 text-slate-500" onClick={handlePauseOnec} title="Остановить синхронизацию, не теряя учётные данные">Приостановить</Button>
+                  <Button size="sm" variant="ghost" disabled={onecBusy} className="h-7 text-xs px-2 text-red-500 hover:text-red-600" onClick={handleDisconnectOnec} title="Удалить интеграцию — документы останутся">Отключить</Button>
+                </>
               )}
             </div>
           </div>

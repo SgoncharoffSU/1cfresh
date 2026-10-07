@@ -22,3 +22,13 @@ export const isOverdue = (dueDate?: Date | string) =>
 /** Firm's user-facing account number — offsets the internal firm.id so displayed
  * numbers start at 1001 instead of 1, without touching the real primary key. */
 export const accountNumber = (firmId: number | string) => Number(firmId) + 1000;
+
+/** Clients paste the browser address bar URL (e.g. .../a/ea/3930960/ru_RU/) instead of
+ * the OData service URL — rewrite it to .../a/ea/3930960/odata/standard.odata so they
+ * don't have to know the difference. Leaves anything that doesn't match untouched. */
+export function normalizeOnecOdataUrl(url: string): string {
+  const trimmed = url.trim();
+  const match = trimmed.match(/^(https?:\/\/[^/]+\/a\/ea\/\d+)(\/.*)?$/i);
+  if (!match) return trimmed;
+  return `${match[1]}/odata/standard.odata`;
+}

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import List, Optional
 
@@ -178,6 +179,7 @@ async def fire_schedule_now(schedule_id: int):
         s.next_run = datetime.utcnow()
         db.commit()
 
-    result = check_document_schedules.delay()
-    data   = result.get(timeout=60)
+    # No Celery worker runs anymore — call the task directly (off the event loop,
+    # since it's blocking sync SQLAlchemy + sync HTTP calls to 1C/Telegram/SMTP).
+    data = await asyncio.to_thread(check_document_schedules)
     return {"status": "ok", "result": data}

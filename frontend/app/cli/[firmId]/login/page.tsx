@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { LogIn } from 'lucide-react';
+import { LogIn, Eye, EyeOff } from 'lucide-react';
 import { Button }  from '@/components/ui/button';
 import { Input }   from '@/components/ui/input';
 import { Label }   from '@/components/ui/label';
@@ -14,16 +14,22 @@ export default function PortalLoginPage() {
   const router = useRouter();
   const { firmId: firmIdParam } = useParams<{ firmId: string }>();
   const { login, clientId, firmId, abonentNumber, _hasHydrated } = usePortalAuthStore();
-  const [loginVal,  setLoginVal]  = useState('');
-  const [password,  setPassword]  = useState('');
-  const [error,     setError]     = useState('');
-  const [loading,   setLoading]   = useState(false);
+  const [loginVal,     setLoginVal]     = useState('');
+  const [password,     setPassword]     = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error,        setError]        = useState('');
+  const [loading,      setLoading]      = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
     if (_hasHydrated && clientId && String(firmId) === firmIdParam) {
       router.replace(`/cli/${firmIdParam}/${abonentNumber}/dashboard`);
     }
   }, [_hasHydrated, clientId, firmId, abonentNumber, firmIdParam, router]);
+
+  useEffect(() => {
+    setSessionExpired(new URLSearchParams(window.location.search).get('session_expired') === '1');
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,6 +72,11 @@ export default function PortalLoginPage() {
           <p className="text-sm text-muted-foreground mt-1">Войдите для доступа к документам и чату</p>
         </div>
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm p-6">
+          {sessionExpired && (
+            <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-100 dark:border-amber-900 rounded-lg px-3 py-2 mb-4">
+              Сессия истекла, войдите заново
+            </p>
+          )}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label className="text-xs">Логин</Label>
@@ -74,8 +85,18 @@ export default function PortalLoginPage() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Пароль</Label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                placeholder="Пароль" className="h-10" autoComplete="current-password" />
+              <div className="relative">
+                <Input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Пароль" className="h-10 pr-9" autoComplete="current-password" />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  tabIndex={-1}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             {error && <p className="text-xs text-red-600 text-center">{error}</p>}
             <Button type="submit" className="w-full h-10" disabled={!loginVal || !password || loading}>

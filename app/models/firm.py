@@ -26,6 +26,12 @@ class Firm(Base):
     usage_clients_count  = Column(Integer, default=0, nullable=False)
     billing_period_start = Column(DateTime, nullable=True)
 
+    # ── Integrations ─────────────────────────────────────────────────────────
+    # Each firm runs its own Telegram bot (via @BotFather) — messages/tokens
+    # must never be shared across firms, or one firm's Telegram inbox leaks
+    # into another's. NULL = Telegram not configured for this firm.
+    telegram_bot_token = Column(String(200), nullable=True)
+
 
 class User(Base):
     """User belonging to a Firm with role-based access."""

@@ -3,14 +3,16 @@
 import { useState } from 'react';
 import { X, Database, Loader2, AlertCircle } from 'lucide-react';
 import { API, apiFetch } from '@/lib/api';
+import { normalizeOnecOdataUrl } from '@/lib/utils';
 
 interface Props {
-  /** null → create a new client together with this connection. */
+  /** null → just create a plain client (no 1С at creation time — connect later from
+   * the client's own "Интеграции" tab). */
   clientId:     string | null;
   initialName?: string;
   onClose:      () => void;
   onConnected:  (result: { client_id: string; connected: boolean; name: string; inn?: string }) => void;
-  /** Only called when creating a new client WITHOUT connecting 1C (checkbox unchecked). */
+  /** Called when creating a new client (always — 1С is never wired up at creation time). */
   onCreatePlain?: (name: string, inn?: string) => void;
 }
 
@@ -24,19 +26,25 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
   const [error,    setError]    = useState('');
 
   const isNewClient = !clientId;
-  const [wantsOnec, setWantsOnec] = useState(true);
-  const connectingOnec = !isNewClient || wantsOnec;
+  // 1С is only ever wired up here for an EXISTING client (opened from the "Интеграции"
+  // tab) — new clients are always created plain, then connected afterward.
+  const connectingOnec = !isNewClient;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
 
-    if (isNewClient && !wantsOnec) {
+    if (isNewClient) {
       if (!name.trim()) { setError('Укажите название клиента'); return; }
       onCreatePlain?.(name.trim(), inn.trim() || undefined);
       onClose();
       return;
     }
+
+    // Normalize here too, not just onBlur — submitting right after paste, without
+    // ever leaving the field, would otherwise send the raw browser URL as-is.
+    const normalizedUrl = normalizeOnecOdataUrl(odataUrl);
+    setOdataUrl(normalizedUrl);
 
     setLoading(true);
     try {
@@ -46,7 +54,7 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
           client_id:      clientId,
           name:           isNewClient ? name.trim() : undefined,
           inn:            isNewClient ? (inn.trim() || undefined) : undefined,
-          odata_url:      odataUrl.trim(),
+          odata_url:      normalizedUrl.trim(),
           odata_login:    odataLogin.trim(),
           odata_password: odataPassword,
         }),
@@ -54,7 +62,7 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
       const data = await res.json();
       if (!res.ok) { setError(data.detail ?? 'Ошибка подключения'); return; }
       if (!data.connected) {
-        setError('Клиент сохранён, но подключиться к 1С не удалось — проверьте адрес и учётные данные.');
+        setError(`Клиент сохранён, но подключиться к 1С не удалось. ${data.error ?? 'Проверьте адрес и учётные данные.'}`);
       }
       onConnected({ client_id: data.client_id, connected: data.connected, name: name.trim(), inn: inn.trim() || undefined });
       if (data.connected) onClose();
@@ -78,7 +86,9 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
               {isNewClient ? 'Новый клиент' : 'Подключение 1С:Фреш'}
             </h3>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              У каждого клиента — своя база 1С:Фреш
+              {isNewClient
+                ? '1С можно подключить позже во вкладке «Интеграции»'
+                : 'У каждого клиента — своя база 1С:Фреш'}
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
@@ -114,17 +124,6 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
                   placeholder="7700000000"
                 />
               </div>
-
-              <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={wantsOnec}
-                  onChange={(e) => setWantsOnec(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-300"
-                />
-                Подключить 1С:Фреш сейчас
-              </label>
-              <hr className="border-slate-100" />
             </>
           )}
 
@@ -138,12 +137,14 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
                   type="url"
                   value={odataUrl}
                   onChange={(e) => setOdataUrl(e.target.value)}
+                  onBlur={(e) => setOdataUrl(normalizeOnecOdataUrl(e.target.value))}
                   required={connectingOnec}
+                  autoComplete="off"
                   className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="https://msk1.1cfresh.com/a/ea/XXXXXXX/odata/standard.odata"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Настройки → Интеграция → OData → Адрес сервиса ·{' '}
+                  Можно вставить прямо адрес из браузера, пока открыта база 1С — приложение само приведёт его к нужному виду ·{' '}
                   <a href="/info/1c-connect" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:text-blue-700 underline">
                     подробная инструкция
                   </a>
@@ -157,6 +158,8 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
                     value={odataLogin}
                     onChange={(e) => setOdataLogin(e.target.value)}
                     required={connectingOnec}
+                    autoComplete="off"
+                    name={`onec-login-${clientId ?? 'new'}`}
                     className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     placeholder="odata.user"
                   />
@@ -168,6 +171,8 @@ export function ConnectOnecModal({ clientId, initialName, onClose, onConnected, 
                     value={odataPassword}
                     onChange={(e) => setOdataPassword(e.target.value)}
                     required={connectingOnec}
+                    autoComplete="new-password"
+                    name={`onec-password-${clientId ?? 'new'}`}
                     className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     placeholder="••••••••"
                   />

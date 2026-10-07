@@ -1,3 +1,4 @@
+import asyncio
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -46,11 +47,18 @@ async def delete_invoice(invoice_id: int, db: AsyncSession = Depends(get_db)):
 
 @router.post("/{invoice_id}/process", response_model=InvoiceResponse)
 async def process_invoice_async(invoice_id: int, db: AsyncSession = Depends(get_db)):
-    """Enqueue full processing cycle via Celery (async)."""
+    """Run full processing cycle in the background, returning immediately.
+
+    No Celery worker runs anymore (see app.main's in-process scheduler) — calling
+    the task directly still executes it synchronously (that's how a bare
+    @celery_app.task call behaves without .delay()/.apply_async()), so it's wrapped
+    in a background asyncio task instead of awaited, to keep this endpoint's
+    original fire-and-forget response shape.
+    """
     invoice = await invoice_service.get_invoice(db, invoice_id)
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    process_invoice_task.delay(invoice_id)
+    asyncio.create_task(asyncio.to_thread(process_invoice_task, invoice_id))
     return invoice
 
 

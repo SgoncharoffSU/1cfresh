@@ -1,6 +1,7 @@
 """API для работы с договорами и расписаниями документов."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -371,7 +372,10 @@ async def sync_contracts(
     db: AsyncSession = Depends(get_db),
 ):
     from app.tasks.sync_tasks import sync_one_tenant
-    sync_one_tenant.delay(tenant_id)
+    # No Celery worker runs anymore — run in a background asyncio task (off the
+    # event loop via to_thread) instead of the old .delay(), to keep this
+    # endpoint's fire-and-forget "202 queued" response shape.
+    asyncio.create_task(asyncio.to_thread(sync_one_tenant, tenant_id))
     await log_activity(db, actor_type="user", actor_id=user.id, actor_name=user.name,
                         firm_id=user.firm_id, action="contract.sync",
                         description=f"Запущена синхронизация договоров (тенант {tenant_id})",

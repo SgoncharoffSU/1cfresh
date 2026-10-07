@@ -27,14 +27,17 @@ export function ClientsList() {
   const { clients, addClient, addClientRaw, removeClient } = useClientStore();
   const { messages, removeClientMessages }    = useChatStore();
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deleteError,     setDeleteError]     = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const router = useRouter();
   const { firmId } = useParams<{ firmId: string }>();
 
-  const handleDelete = useCallback((clientId: string, e: React.MouseEvent) => {
+  const handleDelete = useCallback(async (clientId: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    removeClient(clientId);
+    setDeleteError(null);
+    const result = await removeClient(clientId);
+    if (!result.ok) { setDeleteError(result.error); return; }
     removeClientMessages(clientId);
     setDeleteConfirmId(null);
   }, [removeClient, removeClientMessages]);
@@ -146,27 +149,41 @@ export function ClientsList() {
 
               {/* Delete — shown on hover */}
               <div
-                className="w-12 flex items-center justify-end pl-1"
+                className={cn('flex items-center justify-end pl-1', deleteConfirmId === c.id ? 'max-w-[220px]' : 'w-12')}
                 onClick={(e) => e.stopPropagation()}
               >
                 {deleteConfirmId === c.id ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={(e) => handleDelete(c.id, e)}
-                      className="text-red-600 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 border border-red-200 hover:bg-red-100 transition-colors"
-                    >
-                      Да
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(null); }}
-                      className="text-slate-400 text-[10px] px-1.5 py-0.5 rounded hover:bg-slate-100 transition-colors"
-                    >
-                      Нет
-                    </button>
-                  </div>
+                  deleteError ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 leading-snug">
+                        {deleteError}
+                      </span>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(null); setDeleteError(null); }}
+                        className="text-slate-400 text-[10px] px-1 hover:text-slate-600 flex-shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={(e) => handleDelete(c.id, e)}
+                        className="text-red-600 text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 border border-red-200 hover:bg-red-100 transition-colors"
+                      >
+                        Да
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(null); }}
+                        className="text-slate-400 text-[10px] px-1.5 py-0.5 rounded hover:bg-slate-100 transition-colors"
+                      >
+                        Нет
+                      </button>
+                    </div>
+                  )
                 ) : (
                   <button
-                    onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(c.id); }}
+                    onClick={(e) => { e.stopPropagation(); setDeleteError(null); setDeleteConfirmId(c.id); }}
                     title="Удалить клиента"
                     className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-300 hover:text-red-400 p-1 rounded hover:bg-red-50"
                   >

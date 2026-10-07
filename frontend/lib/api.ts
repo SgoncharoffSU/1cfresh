@@ -1,8 +1,19 @@
-import { getAuthToken, getTenantId } from '@/store/useAuthStore';
-import { getPortalToken } from '@/store/usePortalAuthStore';
-import { getSuperAdminToken } from '@/store/useSuperAdminAuthStore';
+import { useAuthStore, getAuthToken, getTenantId } from '@/store/useAuthStore';
+import { usePortalAuthStore, getPortalToken } from '@/store/usePortalAuthStore';
+import { useSuperAdminAuthStore, getSuperAdminToken } from '@/store/useSuperAdminAuthStore';
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://159.194.225.55:8018';
+
+/** A 401 means the token itself is bad (expired/invalid signature) — the caller's own
+ * error handling can't distinguish that from "wrong password on this one request", so
+ * every fetch wrapper below force-logs-out and bounces to the matching login page
+ * instead of leaving the app stuck showing stale data or a cryptic "Not authenticated".
+ * Skipped when already on a login page to avoid a redirect loop. */
+function redirectToLogin(path: string) {
+  if (typeof window === 'undefined') return;
+  if (window.location.pathname.startsWith(path)) return;
+  window.location.href = `${path}?session_expired=1`;
+}
 
 /** Fetch wrapper that injects the tier-2 (admin) Authorization header when a token is present. */
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -14,7 +25,12 @@ export async function apiFetch(url: string, init: RequestInit = {}): Promise<Res
     ...(init.headers as Record<string, string> ?? {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && token) {
+    useAuthStore.getState().logout();
+    redirectToLogin('/login');
+  }
+  return res;
 }
 
 /** Fetch wrapper for tier-3 (abonent) portal calls — never mixes with the admin token. */
@@ -25,7 +41,13 @@ export async function apiFetchPortal(url: string, init: RequestInit = {}): Promi
     ...(init.headers as Record<string, string> ?? {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && token) {
+    const firmId = usePortalAuthStore.getState().firmId;
+    usePortalAuthStore.getState().logout();
+    redirectToLogin(firmId ? `/cli/${firmId}/login` : '/');
+  }
+  return res;
 }
 
 /** Fetch wrapper for tier-1 (superadmin) calls — never mixes with the admin/abonent token. */
@@ -36,7 +58,12 @@ export async function superAdminApiFetch(url: string, init: RequestInit = {}): P
     ...(init.headers as Record<string, string> ?? {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && token) {
+    useSuperAdminAuthStore.getState().logout();
+    redirectToLogin('/superadmin/login');
+  }
+  return res;
 }
 
 /** Every non-1C field the КС-2/КС-3 print forms need — see app/api/act_forms.py's
@@ -107,6 +134,7 @@ export const API = {
     send:        ()           => `${BASE}/api/v1/telegram/send`,
     status:      ()           => `${BASE}/api/v1/telegram/status`,
     recentChats: ()           => `${BASE}/api/v1/telegram/recent-chats`,
+    settings:    ()           => `${BASE}/api/v1/telegram/settings`,
   },
   // Each client has their own 1C connection now, so every documents/contracts/
   // doc-schedules call is scoped by client_id (resolved server-side to that
@@ -154,6 +182,8 @@ export const API = {
     setPortalCreds:   (id: string) => `${BASE}/api/v1/clients/${encodeURIComponent(id)}/portal-credentials`,
     merge:            () => `${BASE}/api/v1/clients/merge`,
     onecConnect:      () => `${BASE}/api/v1/clients/onec-connect`,
+    onecSetActive:    (id: string) => `${BASE}/api/v1/clients/${encodeURIComponent(id)}/onec/active`,
+    onecDisconnect:   (id: string) => `${BASE}/api/v1/clients/${encodeURIComponent(id)}/onec`,
     branding:         (id: string) => `${BASE}/api/v1/clients/${encodeURIComponent(id)}/branding`,
     brandingImport1c: (id: string) => `${BASE}/api/v1/clients/${encodeURIComponent(id)}/branding/import-from-1c`,
   },

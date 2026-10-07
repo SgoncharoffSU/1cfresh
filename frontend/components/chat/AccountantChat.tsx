@@ -25,7 +25,7 @@ import {
 } from '@/store/useClientStore';
 import { TelegramIcon }   from '@/components/icons/TelegramIcon';
 import { AiChatIcon }     from '@/components/icons/AiChatIcon';
-import { API, TgApiMessage } from '@/lib/api';
+import { API, apiFetch, TgApiMessage } from '@/lib/api';
 import { ChatMessage, IntegrationKey, TaskPriority } from '@/types';
 import { cn, formatTime, formatDate } from '@/lib/utils';
 
@@ -287,7 +287,7 @@ export default function AccountantChat() {
 
     async function poll() {
       try {
-        const res  = await fetch(API.telegram.messages(200));
+        const res  = await apiFetch(API.telegram.messages(200));
         if (!res.ok) return;
         const data = await res.json() as { messages: TgApiMessage[] };
         const fresh = data.messages.filter((m) => !knownIds.current.has(m.id) && m.text);
@@ -384,10 +384,9 @@ export default function AccountantChat() {
 
     if (tgChatId) {
       try {
-        await fetch(API.telegram.send(), {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ chat_id: tgChatId, text }),
+        await apiFetch(API.telegram.send(), {
+          method: 'POST',
+          body:   JSON.stringify({ chat_id: tgChatId, text }),
         });
       } catch (e) { console.error('TG send:', e); }
     }

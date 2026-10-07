@@ -59,7 +59,11 @@ interface ClientState {
   addClientRaw:    (c: ClientContact) => void;
   /** Mark a channel connected in local state only — for when the server already persisted it. */
   markChannelConnected: (clientId: string, ch: IntegrationKey, ref: string | number) => void;
-  removeClient:    (id: string) => void;
+  /** Mark a channel disconnected/paused in local state only — mirrors markChannelConnected. */
+  markChannelDisconnected: (clientId: string, ch: IntegrationKey) => void;
+  /** Not optimistic — the server can refuse (client has history/documents), so this
+   * only removes local state once the delete actually succeeds. */
+  removeClient:    (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateChannelId:       (clientId: string, ch: IntegrationKey, chId: string | number) => void;
   updatePortalCredentials:(clientId: string, login: string, password: string) => void;
   mergeClients:          (keepId: string, removeId: string) => void;
@@ -104,12 +108,39 @@ export const useClientStore = create<ClientState>()(
         }));
       },
 
-      removeClient: (id) => {
+      markChannelDisconnected: (clientId, ch) => {
+        set((s) => ({
+          clients: s.clients.map((c) =>
+            c.id !== clientId ? c : {
+              ...c,
+              activeChannels: c.activeChannels.filter((x) => x !== ch),
+            }
+          ),
+        }));
+      },
+
+      removeClient: async (id) => {
+        if (useAppStore.getState().demoMode) {
+          set((s) => ({
+            clients:    s.clients.filter((c) => c.id !== id),
+            selectedId: s.selectedId === id ? null : s.selectedId,
+          }));
+          return { ok: true };
+        }
+        try {
+          const res = await apiFetch(API.clients.delete(id), { method: 'DELETE' });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            return { ok: false, error: data.detail ?? 'Не удалось удалить клиента' };
+          }
+        } catch {
+          return { ok: false, error: 'Ошибка соединения с сервером' };
+        }
         set((s) => ({
           clients:    s.clients.filter((c) => c.id !== id),
           selectedId: s.selectedId === id ? null : s.selectedId,
         }));
-        syncToServer(() => apiFetch(API.clients.delete(id), { method: 'DELETE' }));
+        return { ok: true };
       },
 
       updateChannelId: (clientId, ch, chId) => {

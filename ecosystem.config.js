@@ -11,16 +11,21 @@ module.exports = {
       interpreter: 'none',
       autorestart: true,
       watch: false,
+      max_memory_restart: '350M',
       env: { PYTHONPATH: APP_DIR },
     },
     {
+      // concurrency=1: the 4 scheduled checks (app/celery_app.py beat_schedule) are
+      // cheap sequential DB scans, not worth a second forked worker process (~100MB+
+      // just for prefork overhead on a shared VPS with other tenants' apps).
       name: 'integration-1c-worker',
       script: `${VENV}/celery`,
-      args: '-A app.celery_app worker --loglevel=info --concurrency=2',
+      args: '-A app.celery_app worker --loglevel=info --concurrency=1',
       cwd: APP_DIR,
       interpreter: 'none',
       autorestart: true,
       watch: false,
+      max_memory_restart: '200M',
       env: { PYTHONPATH: APP_DIR },
     },
     {
@@ -31,6 +36,7 @@ module.exports = {
       interpreter: 'none',
       autorestart: true,
       watch: false,
+      max_memory_restart: '100M',
       env: { PYTHONPATH: APP_DIR },
     },
   ],

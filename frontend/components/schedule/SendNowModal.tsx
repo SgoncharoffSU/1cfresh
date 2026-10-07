@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { X, CheckCircle2, Send, MessageSquare, Mail, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { API } from '@/lib/api';
+import { API, apiFetch } from '@/lib/api';
 import { ApiDocFull } from '@/components/dashboard/InvoicePanel';
 import { TelegramIcon } from '@/components/icons/TelegramIcon';
 import { useClientStore } from '@/store/useClientStore';
@@ -51,7 +51,7 @@ export function SendNowModal({ doc, clientId, onClose, onSent }: Props) {
   useEffect(() => {
     if (channel !== 'TG' || tgIsAuto) { setRecentTg([]); return; }
     setLoadingRecent(true);
-    fetch(API.telegram.recentChats())
+    apiFetch(API.telegram.recentChats())
       .then((r) => r.ok ? r.json() : { chats: [] })
       .then((d) => setRecentTg(d.chats ?? []))
       .catch(() => setRecentTg([]))

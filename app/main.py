@@ -59,15 +59,43 @@ async def _telegram_polling_loop() -> None:
         await asyncio.sleep(5)
 
 
+async def _periodic_sync_task_loop(name: str, fn, interval_s: float, first_delay_s: float = 10.0) -> None:
+    """Run a synchronous, blocking Celery-style task on a schedule inside the API
+    process (replaces the old dedicated Celery worker+beat pair — see
+    ecosystem.config.js history). `fn` uses sync SQLAlchemy + sync HTTP calls to 1C/
+    Telegram/SMTP, so it MUST run via asyncio.to_thread — awaiting it directly would
+    block the event loop and freeze every other request for the duration of the run.
+    """
+    await asyncio.sleep(first_delay_s)
+    while True:
+        try:
+            await asyncio.to_thread(fn)
+        except Exception:
+            logger.exception("%s failed", name)
+        await asyncio.sleep(interval_s)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.tasks.invoice_tasks import check_and_run_schedules
+    from app.tasks.sync_tasks import sync_all_tenants
+    from app.tasks.schedule_tasks import check_document_schedules
+    from app.tasks.contract_tasks import check_contract_schedules
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    task = asyncio.create_task(_telegram_polling_loop())
+    tasks = [
+        asyncio.create_task(_telegram_polling_loop()),
+        asyncio.create_task(_periodic_sync_task_loop("check_and_run_schedules", check_and_run_schedules, 60)),
+        asyncio.create_task(_periodic_sync_task_loop("sync_all_tenants", sync_all_tenants, 600)),
+        asyncio.create_task(_periodic_sync_task_loop("check_document_schedules", check_document_schedules, 60)),
+        asyncio.create_task(_periodic_sync_task_loop("check_contract_schedules", check_contract_schedules, 60)),
+    ]
     try:
         yield
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
 
 app = FastAPI(

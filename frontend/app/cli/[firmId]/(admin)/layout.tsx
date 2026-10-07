@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Users, MessageSquare, CheckSquare, FlaskConical, X, LogOut, CreditCard, Menu, RefreshCw, UserCog } from 'lucide-react';
+import { BarChart3, Users, MessageSquare, CheckSquare, FlaskConical, X, LogOut, CreditCard, Menu, RefreshCw, UserCog, Send } from 'lucide-react';
 import { TrialBanner } from '@/components/billing/TrialBanner';
+import { TelegramBotModal } from '@/components/settings/TelegramBotModal';
 import { ThemeToggle }        from '@/components/ThemeToggle';
 import { LogoIcon }          from '@/components/icons/LogoIcon';
 import { StoreInitializer }  from '@/components/StoreInitializer';
@@ -92,6 +93,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   );
   const chatBadge = unprocessedCount + pendingCount;
 
+  const [tgModalOpen, setTgModalOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const handleSync = async () => {
     if (syncing) return;
@@ -159,6 +161,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <DropdownMenuItem onClick={() => router.push(`/cli/${firmIdParam}/billing`)}>
               <CreditCard className="h-3.5 w-3.5 mr-2" />
               Подписка
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setTgModalOpen(true)}>
+              <Send className="h-3.5 w-3.5 mr-2" />
+              Telegram-бот
             </DropdownMenuItem>
             {user?.role === 'CHIEF_ACCOUNTANT' && (
               <DropdownMenuItem onClick={() => router.push(`/cli/${firmIdParam}/employees`)}>
@@ -263,6 +269,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </nav>
 
       <SyncStatusBar />
+      {tgModalOpen && <TelegramBotModal onClose={() => setTgModalOpen(false)} />}
     </div>
   );
 }

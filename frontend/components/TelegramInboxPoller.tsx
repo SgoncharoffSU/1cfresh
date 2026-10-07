@@ -6,7 +6,7 @@ import { useClientStore }  from '@/store/useClientStore';
 import { usePendingStore } from '@/store/usePendingStore';
 import { API, apiFetch, TgApiMessage } from '@/lib/api';
 
-const POLL_MS     = 5_000;
+const POLL_MS     = 8_000;
 const FIRST_DELAY = 800;
 
 export function TelegramInboxPoller() {
@@ -21,6 +21,7 @@ export function TelegramInboxPoller() {
     let intervalId: ReturnType<typeof setInterval> | null = null;
 
     const poll = async () => {
+      if (document.visibilityState !== 'visible') return; // tab backgrounded/forgotten — skip this tick
       try {
         const res = await apiFetch(API.telegram.messages(200));
         if (!res.ok) { usePendingStore.getState().setTgOnline(false); return; }

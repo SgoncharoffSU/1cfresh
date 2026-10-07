@@ -819,7 +819,7 @@ export function ChatCRM() {
     let intervalId: ReturnType<typeof setInterval> | null = null;
     const poll = async () => {
       try {
-        const res = await fetch(API.telegram.messages(200));
+        const res = await apiFetch(API.telegram.messages(200));
         if (!res.ok) return;
         const data: { messages: TgApiMessage[] } = await res.json();
         if (!data.messages.length) return;

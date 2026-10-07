@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
@@ -179,8 +180,11 @@ async def trigger_sync(
     db: AsyncSession = Depends(get_db),
 ):
     from app.tasks.sync_tasks import sync_one_tenant
-    result = sync_one_tenant.delay(tenant_id)
-    data = result.get(timeout=30)
+    # No Celery worker runs anymore (app.main's in-process scheduler replaced it) —
+    # call the task directly (still runs synchronously, same as any bare
+    # @celery_app.task call without .delay()), off the event loop via to_thread
+    # since it's blocking sync SQLAlchemy + sync HTTP calls to 1C.
+    data = await asyncio.to_thread(sync_one_tenant, tenant_id)
     await log_activity(db, actor_type="user", actor_id=user.id, actor_name=user.name,
                         firm_id=user.firm_id, action="document.sync",
                         description=f"Запущена синхронизация документов (тенант {tenant_id})",

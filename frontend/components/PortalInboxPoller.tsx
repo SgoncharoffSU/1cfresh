@@ -3,9 +3,9 @@ import { useEffect, useRef } from 'react';
 import { useAppStore }    from '@/store/useAppStore';
 import { useChatStore }   from '@/store/useChatStore';
 import { useClientStore } from '@/store/useClientStore';
-import { API } from '@/lib/api';
+import { API, apiFetch } from '@/lib/api';
 
-const POLL_MS     = 5_000;
+const POLL_MS     = 8_000;
 const FIRST_DELAY = 1_200;
 
 interface PortalApiMsg {
@@ -33,8 +33,9 @@ export function PortalInboxPoller() {
     let intervalId: ReturnType<typeof setInterval> | null = null;
 
     const poll = async () => {
+      if (document.visibilityState !== 'visible') return; // tab backgrounded/forgotten — skip this tick
       try {
-        const res = await fetch(API.portal.chatInbox(sinceIdRef.current));
+        const res = await apiFetch(API.portal.chatInbox(sinceIdRef.current));
         if (!res.ok) return;
         const data: { messages: PortalApiMsg[] } = await res.json();
         if (!data.messages.length) return;

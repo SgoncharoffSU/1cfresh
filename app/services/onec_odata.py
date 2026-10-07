@@ -1,6 +1,7 @@
 """1С:Фреш OData API client."""
 from __future__ import annotations
 
+import base64
 import logging
 from datetime import date, datetime, timezone, timedelta
 from typing import Any
@@ -8,7 +9,6 @@ from typing import Any
 _MOSCOW = timezone(timedelta(hours=3))
 
 import requests
-from requests.auth import HTTPBasicAuth
 from requests.exceptions import ConnectionError, Timeout, RequestException
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,16 @@ HEADERS = {
 }
 
 
+def _utf8_basic_auth_header(login: str, password: str) -> str:
+    """requests.auth.HTTPBasicAuth encodes credentials as Latin-1 and raises
+    UnicodeEncodeError on any non-Latin-1 character — 1C technical-user passwords
+    are routinely Cyrillic, so that would silently break every such connection
+    (the caller swallows the exception). Build the header ourselves with UTF-8,
+    which 1C's OData service accepts fine."""
+    token = base64.b64encode(f"{login}:{password}".encode("utf-8")).decode("ascii")
+    return f"Basic {token}"
+
+
 class OneCODataClient:
     """
     Клиент для работы с 1С:Фреш через OData API.
@@ -30,12 +40,11 @@ class OneCODataClient:
     """
 
     def __init__(self, login: str, password: str, base_url: str = BASE_URL, timeout: int = 30) -> None:
-        self._auth    = HTTPBasicAuth(login, password)
         self._base    = base_url.rstrip("/")
         self._timeout = timeout
         self._session = requests.Session()
-        self._session.auth    = self._auth
         self._session.headers.update(HEADERS)
+        self._session.headers["Authorization"] = _utf8_basic_auth_header(login, password)
 
     # ── internal ───────────────────────────────────────────────────────────────
 
@@ -163,10 +172,14 @@ class OneCODataClient:
 
         1C:Fresh OData не поддерживает $filter по Date, поэтому загружаем
         все документы ($top=N) и фильтруем по дате на стороне Python.
+        $orderby=Date desc is essential here — without it 1C returns documents in
+        some internal order (observed: oldest-first for bases with years of
+        history), so a client with more than `top` total invoices would never see
+        its *recent* ones at all once the cap is hit.
         $expand=Товары включает строки номенклатуры в каждом документе.
         """
         docs = self._get("Document_СчетНаОплатуПокупателю",
-                         {"$top": top, "$format": "json"})
+                         {"$top": top, "$format": "json", "$orderby": "Date desc"})
         df = date_from.date() if isinstance(date_from, datetime) else (date_from if isinstance(date_from, date) else None)
         dt = date_to.date()   if isinstance(date_to,   datetime) else (date_to   if isinstance(date_to,   date) else None)
         return [d for d in docs if self._in_range(d, df, dt)]
@@ -179,9 +192,12 @@ class OneCODataClient:
     ) -> list[dict[str, Any]]:
         """
         Реализация товаров и услуг (РеализацияТоваровУслуг).
+
+        $orderby=Date desc for the same reason as get_invoices() — otherwise a
+        base with a long history can push recent documents past the $top cap.
         """
         docs = self._get("Document_РеализацияТоваровУслуг",
-                         {"$top": top, "$format": "json"})
+                         {"$top": top, "$format": "json", "$orderby": "Date desc"})
         df = date_from.date() if isinstance(date_from, datetime) else (date_from if isinstance(date_from, date) else None)
         dt = date_to.date()   if isinstance(date_to,   datetime) else (date_to   if isinstance(date_to,   date) else None)
         return [d for d in docs if self._in_range(d, df, dt)]
@@ -277,10 +293,14 @@ class OneCODataClient:
     def get_contracts(
         self,
         counterparty_key: str | None = None,
-        top: int = 500,
+        top: int = 2000,
     ) -> list[dict[str, Any]]:
-        """Договоры контрагентов (Catalog_ДоговорыКонтрагентов)."""
-        params = {"$top": top, "$format": "json", "$filter": "IsFolder eq false"}
+        """Договоры контрагентов (Catalog_ДоговорыКонтрагентов).
+
+        $orderby=Дата desc so a base with more than `top` contracts loses its
+        oldest ones to the cap, not its newest (same issue as get_invoices()).
+        """
+        params = {"$top": top, "$format": "json", "$filter": "IsFolder eq false", "$orderby": "Дата desc"}
         docs = self._get("Catalog_ДоговорыКонтрагентов", params)
         if counterparty_key:
             docs = [d for d in docs if d.get("Owner_Key") == counterparty_key or d.get("Контрагент_Key") == counterparty_key]
